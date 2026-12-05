@@ -135,6 +135,10 @@ def main():
         subprocess.run(["git", "commit", "-q", "-m",
                         f'aprovacoes: {datetime.now():%d/%m %H:%M}'],
                        cwd=RAIZ, check=True, capture_output=True, timeout=60)
+        # o robô do GitHub grava "registro" a cada publicação: sem puxar antes,
+        # o push é recusado e a aprovação fica presa só no Mac (05/12: n32)
+        subprocess.run(["git", "pull", "--rebase", "--autostash", "-q"], cwd=RAIZ,
+                       check=True, capture_output=True, timeout=180)
         subprocess.run(["git", "push", "-q"], cwd=RAIZ, check=True,
                        capture_output=True, timeout=180)
         print("🚀 Enviado ao GitHub — o robô já enxerga.")
