@@ -23,7 +23,7 @@ from .projeto import raiz
 RAIZ = raiz()
 sys.path.insert(0, str(RAIZ))
 
-from . import bot, recebedor  # noqa: E402
+from . import bot, despertador, recebedor  # noqa: E402
 
 # O Python que está rodando ISTO, não um caminho fixo.
 #
@@ -231,6 +231,8 @@ def main():
             if tem_novidade():
                 print(f'[{datetime.now():%H:%M:%S}] recolhendo…', flush=True)
                 recolher()
+            # o cron do GitHub chega a dormir 19h; ver despertador.py
+            despertador.talvez()
             # escuta longa: devolve assim que chegar recado, ou após 25s.
             # é ela que faz as vezes do sleep — sem espera cega no meio.
             responder_telegram(espera=25)

@@ -54,6 +54,7 @@ CLIENTES = [
         "nome": "Sagrado Arco Real",
         "arroba": "@arcorealoficial",
         "base": "https://turbineseuscore991-cmd.github.io/arcoreal-midia",
+        "repo": "turbineseuscore991-cmd/arcoreal-bot",   # o despertador dispara aqui
         # Apelidos: como o Luiz escreve de fato, no celular, com pressa e
         # sem acento. "arco" sozinho basta porque nenhum outro cliente tem.
         #
@@ -68,6 +69,7 @@ CLIENTES = [
         "nome": "Bodes Amantes de Charutos",
         "arroba": "@bodescharutos",
         "base": "https://turbineseuscore991-cmd.github.io/bodes-midia",
+        "repo": "turbineseuscore991-cmd/bodes-bot",
         # "bac" ficou de fora: casaria dentro de "bacana".
         "apelidos": ["bodes", "bode", "charuto", "charutos"],
     },
