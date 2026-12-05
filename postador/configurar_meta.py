@@ -167,9 +167,21 @@ def main():
     if not app_secret:
         raise SystemExit("Sem o App Secret não dá para deixar o token permanente.")
 
-    print("\n🔁 Esticando o token para não expirar…")
-    token = trocar_por_longo(token, app_id, app_secret)
-    print("   ✓ token de longa duração obtido")
+    # Token de USUÁRIO DO SISTEMA (Business Suite → Usuários do sistema) já
+    # nasce sem prazo e sem o vencimento de 90 dias do "acesso a dados" —
+    # que derrubaria o Arco Real em 05/12/2026 às 20h11. Ele não passa pela
+    # troca por token longo (não precisa e a Meta recusa); uso como veio.
+    print("\n🔎 Que token é esse…")
+    d0 = requests.get(f"{BASE}/debug_token",
+                      params={"input_token": token, "access_token": token},
+                      timeout=40).json().get("data", {})
+    if d0.get("is_valid") and not d0.get("expires_at") \
+            and not d0.get("data_access_expires_at"):
+        print("   ✓ token permanente (usuário do sistema): não vence nunca")
+    else:
+        print("\n🔁 Esticando o token para não expirar…")
+        token = trocar_por_longo(token, app_id, app_secret)
+        print("   ✓ token de longa duração obtido")
 
     print("\n🔎 Conferindo o token…")
     debug = requests.get(f"{BASE}/debug_token",
@@ -196,6 +208,12 @@ def main():
             print("   ⚠️  Curto. Use o botão 'Extend Access Token' no Debugger.")
     else:
         print("   Token sem prazo (permanente de página).")
+    acesso = debug.get("data_access_expires_at")
+    if acesso:
+        dias = (datetime.fromtimestamp(acesso) - datetime.now()).days
+        print(f"   ⚠️  O ACESSO A DADOS vence em {dias} dias "
+              f"({datetime.fromtimestamp(acesso):%d/%m/%Y}). Depois disso nada "
+              f"publica. Para não vencer nunca: token de usuário do sistema.")
 
     print("\n🔎 Procurando a Página do Facebook…")
     paginas = api("me/accounts", token, fields="id,name,access_token").get("data", [])
