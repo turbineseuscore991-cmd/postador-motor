@@ -453,6 +453,7 @@ def montar_painel(fila: list) -> str:
                   .replace("{{NOME}}", marca.NOME)
                   .replace("{{ARROBA}}", marca.ARROBA)
                   .replace("{{CHAVE}}", marca.CHAVE)
+                  .replace("{{PORTA}}", str(getattr(marca, "PORTA", 8787)))
                   # As regras do cliente entram DENTRO de um texto JavaScript
                   # delimitado por crase. Uma crase no meio delas fecha a
                   # string e quebra o painel inteiro — aconteceu em 07/09/2026,
@@ -686,9 +687,11 @@ async function reescrever(legenda, pedido){
 const CHAVE_EXPORT = '{{CHAVE}}_exportado_em';
 let mudouDesdeExport = false;
 
-/* Salvar = guardar no navegador E mandar para a fila. O navegador não escreve
-   em arquivo do projeto, então ele baixa o aprovado.json e o vigia.py (rodando
-   em segundo plano) recolhe e envia ao GitHub sozinho. Aprovar basta. */
+/* Salvar = guardar no navegador E mandar para a fila. Primeiro tenta a
+   portinha do vigia (127.0.0.1): chega direto, sem arquivo e sem o Chrome
+   perguntar "Salvar como". Se o vigia não responder (Mac acabou de ligar,
+   vigia parado), baixa o aprovado-CLIENTE.json e o vigia recolhe depois.
+   Aprovar basta. */
 let timerFila = null;
 
 function salvar(){
@@ -699,14 +702,34 @@ function salvar(){
   timerFila = setTimeout(enviarParaFila, 2500);   // espera parar de clicar
 }
 
-function enviarParaFila(){
+async function pelaPortinha(dados){
+  try{
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 30000);  // o envio ao GitHub leva uns segundos
+    // text/plain: pedido simples, sem pré-checagem do navegador
+    const r = await fetch('http://127.0.0.1:{{PORTA}}/', {method:'POST',
+      headers:{'Content-Type':'text/plain'}, body: JSON.stringify(dados),
+      signal: ctl.signal});
+    clearTimeout(t);
+    const j = await r.json();
+    return r.ok && j.ok === true;
+  }catch(e){ return false; }
+}
+
+async function enviarParaFila(){
   if(!Object.keys(estado).length) return;
-  const dados = { exportado_em: new Date().toISOString(), posts: estado,
-                  pedidos: pedidosPendentes };
+  const dados = { cliente: '{{CHAVE}}', exportado_em: new Date().toISOString(),
+                  posts: estado, pedidos: pedidosPendentes };
+  if(await pelaPortinha(dados)){
+    localStorage.setItem(CHAVE_EXPORT, new Date().toLocaleString('pt-BR'));
+    mudouDesdeExport = false;
+    placar();
+    return;
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 2)],
                                         {type:'application/json'}));
-  a.download = 'aprovado.json';
+  a.download = 'aprovado-{{CHAVE}}.json';
   document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   localStorage.setItem(CHAVE_EXPORT, new Date().toLocaleString('pt-BR'));

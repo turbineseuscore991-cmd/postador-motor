@@ -37,11 +37,82 @@ def carregar(caminho: Path) -> dict:
     return d
 
 
+def _cliente() -> str | None:
+    try:
+        import marca   # do cliente: a pasta de onde o comando foi chamado
+        return getattr(marca, "CHAVE", None)
+    except Exception:
+        return None
+
+
+def e_meu(caminho: Path) -> bool:
+    """Export de outro cliente fica em Downloads, para o vigia dele.
+
+    Um só vigia olha a pasta Downloads, e todo painel baixa para lá: sem esta
+    checagem, aprovação do Bodes caía na fila do Arco Real (achei um L11 da
+    Lastrom lá dentro em 05/12). Export antigo, sem "cliente", vale como antes.
+    """
+    try:
+        d = json.loads(caminho.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    dono = d.get("cliente")
+    return dono is None or dono == _cliente()
+
+
 def achar_export() -> Path | None:
-    """O mais recente aprovado*.json em Downloads (o Chrome numera repetidos)."""
-    achados = sorted(DOWNLOADS.glob("aprovado*.json"),
+    """O mais recente aprovado*.json DESTE cliente em Downloads (o Chrome numera repetidos)."""
+    achados = sorted((p for p in DOWNLOADS.glob("aprovado*.json") if e_meu(p)),
                      key=lambda p: p.stat().st_mtime, reverse=True)
     return achados[0] if achados else None
+
+
+def juntar(atual: dict, chegando: dict) -> list:
+    """Junta as decisões que chegaram na fila. Devolve os ids que mudaram."""
+    antes = dict(atual["posts"])
+    atual["posts"].update(chegando.get("posts", {}))
+    for p in chegando.get("pedidos", []) or []:
+        if p not in atual["pedidos"]:
+            atual["pedidos"].append(p)
+    atual["atualizado_em"] = datetime.now().isoformat()
+    return [pid for pid, v in chegando.get("posts", {}).items() if antes.get(pid) != v]
+
+
+def gravar(fila: dict):
+    FILA.parent.mkdir(parents=True, exist_ok=True)
+    FILA.write_text(json.dumps(fila, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def enviar_ao_github() -> int:
+    """Commit + push do aprovado.json. 0 = o robô já enxerga."""
+    try:
+        subprocess.run(["git", "add", "posts/aprovado.json"], cwd=RAIZ, check=True,
+                       capture_output=True, timeout=60)
+        r = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=RAIZ)
+        if r.returncode != 0:
+            subprocess.run(["git", "commit", "-q", "-m",
+                            f'aprovacoes: {datetime.now():%d/%m %H:%M}'],
+                           cwd=RAIZ, check=True, capture_output=True, timeout=60)
+        # sem commit novo, ainda pode haver um antigo preso esperando envio
+        r = subprocess.run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=RAIZ,
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode == 0 and r.stdout.strip() == "0":
+            print("   (nada mudou no arquivo — não precisou enviar)")
+            return 0
+        # o robô do GitHub grava "registro" a cada publicação: sem puxar antes,
+        # o push é recusado e a aprovação fica presa só no Mac (05/12: n32)
+        subprocess.run(["git", "pull", "--rebase", "--autostash", "-q"], cwd=RAIZ,
+                       check=True, capture_output=True, timeout=180)
+        subprocess.run(["git", "push", "-q"], cwd=RAIZ, check=True,
+                       capture_output=True, timeout=180)
+        print("🚀 Enviado ao GitHub — o robô já enxerga.")
+        print("   Suas decisões estão seguras: limpar o navegador não as apaga.")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+        print(f'\n⚠️  Gravei aqui, mas o envio ao GitHub falhou:')
+        print(f'   {(e.stderr or b"").decode()[:200]}')
+        print('   Rode à mão: git add posts/ && git commit -m aprovados && git push')
+        return 1
+    return 0
 
 
 def nomes(plano_json: Path) -> dict:
@@ -94,15 +165,7 @@ def main():
     print(f"\n📥 Achei: {novo.name}  (exportado há {int(idade.total_seconds()//60)} min)\n")
 
     chegando = carregar(novo)
-    antes = dict(atual["posts"])
-
-    atual["posts"].update(chegando["posts"])
-    for p in chegando.get("pedidos", []):
-        if p not in atual["pedidos"]:
-            atual["pedidos"].append(p)
-    atual["atualizado_em"] = datetime.now().isoformat()
-
-    mudou = [pid for pid, v in chegando["posts"].items() if antes.get(pid) != v]
+    mudou = juntar(atual, chegando)
     if not mudou:
         print("  Nada novo — a fila já estava em dia.")
     else:
@@ -112,8 +175,7 @@ def main():
             marca = {"aprovado": "✅", "ajustar": "✏️"}.get(d, "  ")
             print(f'    {marca} {rotulos.get(pid, pid)}')
 
-    FILA.parent.mkdir(parents=True, exist_ok=True)
-    FILA.write_text(json.dumps(atual, ensure_ascii=False, indent=2), encoding="utf-8")
+    gravar(atual)
     print(f"\n✅ Gravado em {FILA.relative_to(RAIZ)}")
 
     # guarda o export usado, para não reprocessar sem querer
@@ -125,30 +187,7 @@ def main():
         print("   (--sem-push: não enviei ao GitHub)")
         return 0
 
-    try:
-        subprocess.run(["git", "add", "posts/aprovado.json"], cwd=RAIZ, check=True,
-                       capture_output=True, timeout=60)
-        r = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=RAIZ)
-        if r.returncode == 0:
-            print("   (nada mudou no arquivo — não precisou enviar)")
-            return 0
-        subprocess.run(["git", "commit", "-q", "-m",
-                        f'aprovacoes: {datetime.now():%d/%m %H:%M}'],
-                       cwd=RAIZ, check=True, capture_output=True, timeout=60)
-        # o robô do GitHub grava "registro" a cada publicação: sem puxar antes,
-        # o push é recusado e a aprovação fica presa só no Mac (05/12: n32)
-        subprocess.run(["git", "pull", "--rebase", "--autostash", "-q"], cwd=RAIZ,
-                       check=True, capture_output=True, timeout=180)
-        subprocess.run(["git", "push", "-q"], cwd=RAIZ, check=True,
-                       capture_output=True, timeout=180)
-        print("🚀 Enviado ao GitHub — o robô já enxerga.")
-        print("   Suas decisões estão seguras: limpar o navegador não as apaga.")
-    except subprocess.CalledProcessError as e:
-        print(f'\n⚠️  Gravei aqui, mas o envio ao GitHub falhou:')
-        print(f'   {(e.stderr or b"").decode()[:200]}')
-        print('   Rode à mão: git add posts/ && git commit -m aprovados && git push')
-        return 1
-    return 0
+    return enviar_ao_github()
 
 
 if __name__ == "__main__":

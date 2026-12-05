@@ -30,6 +30,8 @@ def _fazer_handler(ao_receber):
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            # Chrome pede este aval antes de uma página falar com o próprio Mac
+            self.send_header("Access-Control-Allow-Private-Network", "true")
 
         def do_OPTIONS(self):
             self.send_response(204)
@@ -45,6 +47,14 @@ def _fazer_handler(ao_receber):
             self.wfile.write(b'{"vivo":true}')
 
         def do_POST(self):
+            # Só o painel aberto do disco (file://, que o Chrome manda como
+            # "null"). Qualquer site aberto no navegador alcança 127.0.0.1 —
+            # sem esta trava, uma página qualquer poderia aprovar post.
+            if self.headers.get("Origin") not in (None, "null"):
+                self.send_response(403)
+                self._cors()
+                self.end_headers()
+                return
             try:
                 n = int(self.headers.get("Content-Length", 0))
                 dados = json.loads(self.rfile.read(n) or b"{}")

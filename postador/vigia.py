@@ -23,7 +23,7 @@ from .projeto import raiz
 RAIZ = raiz()
 sys.path.insert(0, str(RAIZ))
 
-from . import bot, despertador, recebedor  # noqa: E402
+from . import aprovar, bot, despertador, recebedor  # noqa: E402
 
 # O Python que está rodando ISTO, não um caminho fixo.
 #
@@ -46,7 +46,8 @@ INTERVALO = 30
 
 
 def tem_novidade() -> bool:
-    return any(DOWNLOADS.glob("aprovado*.json"))
+    # só o export DESTE cliente: o de outro fica lá para o vigia dele
+    return any(aprovar.e_meu(p) for p in DOWNLOADS.glob("aprovado*.json"))
 
 
 def recolher() -> bool:
@@ -63,30 +64,27 @@ def recolher() -> bool:
 
 
 def receber_do_painel(dados: dict) -> int:
-    """Grava a decisão que o painel mandou pela portinha, sem passar por arquivo.
+    """Grava a decisão que o painel mandou pela portinha, sem passar por arquivo,
+    e envia ao GitHub na hora.
 
-    Escreve direto em posts/aprovado.json e chama o aprovar.py só para enviar
-    ao GitHub — assim a regra de junção continua num lugar só.
+    Antes chamava o aprovar.py, que sem arquivo em Downloads respondia "não
+    achei" e NÃO enviava — a portinha recebia e a aprovação morria no Mac.
+    Qualquer falha aqui vira erro para o painel, que então cai no download:
+    a aprovação nunca se perde, no pior caso chega pelo caminho antigo.
     """
-    import json
-    fila = RAIZ / "posts" / "aprovado.json"
-    atual = {}
-    if fila.exists():
-        atual = json.loads(fila.read_text(encoding="utf-8"))
-    atual.setdefault("posts", {})
-
-    chegando = dados.get("posts", dados)
-    mudou = [pid for pid, d in chegando.items() if atual["posts"].get(pid) != d]
-    atual["posts"].update(chegando)
-    fila.write_text(json.dumps(atual, ensure_ascii=False, indent=2),
-                    encoding="utf-8")
-
+    dono = dados.get("cliente")
+    if dono and dono != marca.CHAVE:
+        raise ValueError(f"aprovação do {dono} — este vigia é do {marca.CHAVE}")
+    atual = aprovar.carregar(aprovar.FILA)
+    mudou = aprovar.juntar(atual, {"posts": dados.get("posts", {}),
+                                   "pedidos": dados.get("pedidos", [])})
+    aprovar.gravar(atual)
     if mudou:
         print(f'  📥 painel: {len(mudou)} decisão(ões) — {", ".join(mudou[:6])}',
               flush=True)
-        # aprovar.py sem arquivo em Downloads só faz o envio ao GitHub
-        subprocess.run([str(PY), "aprovar.py"], cwd=RAIZ,
-                       capture_output=True, text=True, timeout=300)
+    # envia mesmo sem mudança: pode haver commit antigo preso esperando push
+    if aprovar.enviar_ao_github() != 0:
+        raise RuntimeError("gravei no Mac, mas o GitHub recusou o envio")
     return len(mudou)
 
 
@@ -225,7 +223,8 @@ def main():
     print(f"👀 Vigiando {DOWNLOADS} e escutando o Telegram (Ctrl+C para parar)",
           flush=True)
     # a portinha do painel: aprovação chega direto, sem baixar arquivo
-    recebedor.servir(receber_do_painel)
+    recebedor.servir(receber_do_painel,
+                     porta=getattr(marca, "PORTA", recebedor.PORTA))
     try:
         while True:
             if tem_novidade():
