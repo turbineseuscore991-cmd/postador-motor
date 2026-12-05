@@ -159,13 +159,8 @@ def main():
         token = getpass.getpass("Cole o TOKEN do Explorer: ").strip()
         if not token:
             raise SystemExit("Nada colado. Saindo.")
-        if not app_secret:
-            print("   (o App Secret está em App settings → Basic → botão Show)")
-            app_secret = getpass.getpass("Cole o App Secret: ").strip()
     except (EOFError, OSError):  # sem terminal interativo
         raise SystemExit("Rode este script direto no Terminal, não por pipe.")
-    if not app_secret:
-        raise SystemExit("Sem o App Secret não dá para deixar o token permanente.")
 
     # Token de USUÁRIO DO SISTEMA (Business Suite → Usuários do sistema) já
     # nasce sem prazo e sem o vencimento de 90 dias do "acesso a dados" —
@@ -179,6 +174,16 @@ def main():
             and not d0.get("data_access_expires_at"):
         print("   ✓ token permanente (usuário do sistema): não vence nunca")
     else:
+        # só a troca por token longo precisa do App Secret: token de usuário
+        # do sistema não passa por aqui, e o .env do Bodes nem tem o segredo
+        if not app_secret:
+            print("   (o App Secret está em App settings → Basic → botão Show)")
+            try:
+                app_secret = getpass.getpass("Cole o App Secret: ").strip()
+            except (EOFError, OSError):
+                raise SystemExit("Rode este script direto no Terminal, não por pipe.")
+        if not app_secret:
+            raise SystemExit("Sem o App Secret não dá para deixar o token permanente.")
         print("\n🔁 Esticando o token para não expirar…")
         token = trocar_por_longo(token, app_id, app_secret)
         print("   ✓ token de longa duração obtido")
